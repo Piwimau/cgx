@@ -2,6 +2,8 @@
 #define CGX_HPP
 
 #include "cgx/api.hpp"
+#include "cgx/framebuffer.hpp"
+#include "cgx/pixel.hpp"
 #include "cgx/types.hpp"
 
 /** @brief The major version number of CGX. */
