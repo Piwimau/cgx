@@ -1,6 +1,6 @@
 # CGX
 
-My introduction to computer graphics.
+A small computer graphics library.
 
 ## License
 
