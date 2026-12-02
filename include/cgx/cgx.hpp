@@ -3,6 +3,7 @@
 
 #include "cgx/api.hpp"
 #include "cgx/camera.hpp"
+#include "cgx/color.hpp"
 #include "cgx/framebuffer.hpp"
 #include "cgx/mat3.hpp"
 #include "cgx/pixel.hpp"
