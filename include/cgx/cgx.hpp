@@ -3,9 +3,13 @@
 
 #include "cgx/api.hpp"
 #include "cgx/framebuffer.hpp"
+#include "cgx/mat3.hpp"
 #include "cgx/pixel.hpp"
 #include "cgx/ppm.hpp"
+#include "cgx/quat.hpp"
 #include "cgx/types.hpp"
+#include "cgx/util.hpp"
+#include "cgx/vec3.hpp"
 
 /** @brief The major version number of CGX. */
 #define CGX_VERSION_MAJOR 0
