@@ -50,7 +50,7 @@ endif
 deps += cpp.find_library('m', required: false)
 
 incs = include_directories('include')
-srcs = files('src/ppm.cpp')
+srcs = files('src/pathtracer.cpp', 'src/ppm.cpp')
 
 if get_option('default_library') == 'static'
     lib_cpp_args = ['-DCGX_STATIC']
