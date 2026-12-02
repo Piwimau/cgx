@@ -2,11 +2,13 @@
 #define CGX_HPP
 
 #include "cgx/api.hpp"
+#include "cgx/camera.hpp"
 #include "cgx/framebuffer.hpp"
 #include "cgx/mat3.hpp"
 #include "cgx/pixel.hpp"
 #include "cgx/ppm.hpp"
 #include "cgx/quat.hpp"
+#include "cgx/space.hpp"
 #include "cgx/types.hpp"
 #include "cgx/util.hpp"
 #include "cgx/vec3.hpp"
