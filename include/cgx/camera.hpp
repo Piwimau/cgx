@@ -4,13 +4,23 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include "cgx/quat.hpp"
-#include "cgx/space.hpp"
+#include "cgx/mat3.hpp"
 #include "cgx/types.hpp"
 #include "cgx/util.hpp"
 #include "cgx/vec3.hpp"
 
 namespace cgx {
+
+/** @brief A coordinate space. */
+enum class Space {
+
+    /** @brief Indicates that coordinates are in view space. */
+    VIEW,
+
+    /** @brief Indicates that coordinates are in world space. */
+    WORLD
+
+};
 
 /** @brief An adjustable camera. */
 class Camera final {
@@ -22,6 +32,12 @@ public:
     /** @brief The default viewing direction (in world space). */
     static constexpr Vec3 DEFAULT_DIRECTION = { 0.0F, 0.0F, -1.0F };
 
+    /** @brief The default minimum pitch angle (in radians). */
+    static constexpr f32 DEFAULT_MIN_PITCH = cgx::radians(-89.9F);
+
+    /** @brief The default maximum pitch angle (in radians). */
+    static constexpr f32 DEFAULT_MAX_PITCH = cgx::radians(89.9F);
+
     /** @brief The default vertical field of view (in radians). */
     static constexpr f32 DEFAULT_FOV = cgx::radians(60.0F);
 
@@ -30,12 +46,6 @@ public:
 
     /** @brief The default maximum vertical field of view (in radians). */
     static constexpr f32 DEFAULT_MAX_FOV = cgx::radians(179.9F);
-
-    /** @brief The default minimum pitch angle (in radians). */
-    static constexpr f32 DEFAULT_MIN_PITCH = cgx::radians(-89.9F);
-
-    /** @brief The default maximum pitch angle (in radians). */
-    static constexpr f32 DEFAULT_MAX_PITCH = cgx::radians(89.9F);
 
     /** @brief A builder for a camera. */
     class Builder final {
@@ -47,6 +57,12 @@ public:
         /** @brief The viewing direction (in world space). */
         Vec3 _direction = DEFAULT_DIRECTION;
 
+        /** @brief The minimum pitch angle (in radians). */
+        f32 _minPitch = DEFAULT_MIN_PITCH;
+
+        /** @brief The maximum pitch angle (in radians). */
+        f32 _maxPitch = DEFAULT_MAX_PITCH;
+
         /** @brief The vertical field of view (in radians). */
         f32 _fov = DEFAULT_FOV;
 
@@ -55,12 +71,6 @@ public:
 
         /** @brief The maximum vertical field of view (in radians). */
         f32 _maxFov = DEFAULT_MAX_FOV;
-
-        /** @brief The minimum pitch angle (in radians). */
-        f32 _minPitch = DEFAULT_MIN_PITCH;
-
-        /** @brief The maximum pitch angle (in radians). */
-        f32 _maxPitch = DEFAULT_MAX_PITCH;
 
     public:
 
@@ -86,6 +96,32 @@ public:
         constexpr Builder& set_direction(const Vec3& direction) noexcept {
             assert(direction.norm() > 0.0F);
             _direction = direction;
+            return *this;
+        }
+
+        /**
+         * @brief Sets the minimum and maximum pitch angles (in radians).
+         *
+         * @param[in] minPitch The minimum pitch angle (in radians).
+         * @param[in] maxPitch The maximum pitch angle (in radians).
+         * @return A reference to this builder.
+         *
+         * @warning The behavior is undefined if `minPitch` is less than or
+         * equal to `cgx::radians(-90.0F)`, if `maxPitch` is greater than or
+         * equal to `cgx::radians(90.0F)`, or if `minPitch` is greater than
+         * `maxPitch`.
+         */
+        constexpr Builder& set_pitch_limits(
+            f32 minPitch,
+            f32 maxPitch
+        ) noexcept {
+            assert(
+                (minPitch > cgx::radians(-90.0F))
+                    && (maxPitch < cgx::radians(90.0F))
+            );
+            assert(minPitch <= maxPitch);
+            _minPitch = minPitch;
+            _maxPitch = maxPitch;
             return *this;
         }
 
@@ -121,32 +157,6 @@ public:
         }
 
         /**
-         * @brief Sets the minimum and maximum pitch angles (in radians).
-         *
-         * @param[in] minPitch The minimum pitch angle (in radians).
-         * @param[in] maxPitch The maximum pitch angle (in radians).
-         * @return A reference to this builder.
-         *
-         * @warning The behavior is undefined if `minPitch` is less than or
-         * equal to `cgx::radians(-90.0F)`, if `maxPitch` is greater than or
-         * equal to `cgx::radians(90.0F)`, or if `minPitch` is greater than
-         * `maxPitch`.
-         */
-        constexpr Builder& set_pitch_limits(
-            f32 minPitch,
-            f32 maxPitch
-        ) noexcept {
-            assert(
-                (minPitch > cgx::radians(-90.0F))
-                    && (maxPitch < cgx::radians(90.0F))
-            );
-            assert(minPitch <= maxPitch);
-            _minPitch = minPitch;
-            _maxPitch = maxPitch;
-            return *this;
-        }
-
-        /**
          * @brief Returns a camera with the specified properties.
          *
          * @return A camera with the specified properties.
@@ -154,12 +164,13 @@ public:
         constexpr Camera build() const noexcept {
             Camera camera(
                 _position,
-                Quat::identity(),
+                0.0F,
+                std::clamp(0.0F, _minPitch, _maxPitch),
+                _minPitch,
+                _maxPitch,
                 std::clamp(_fov, _minFov, _maxFov),
                 _minFov,
-                _maxFov,
-                _minPitch,
-                _maxPitch
+                _maxFov
             );
             camera.look(_direction);
             return camera;
@@ -172,8 +183,17 @@ private:
     /** @brief The position (in world space). */
     Vec3 _position;
 
-    /** @brief The orientation (in world space). */
-    Quat _orientation;
+    /** @brief The yaw angle (in radians). */
+    f32 _yaw;
+
+    /** @brief The pitch angle (in radians). */
+    f32 _pitch;
+
+    /** @brief The minimum pitch angle (in radians). */
+    f32 _minPitch;
+
+    /** @brief The maximum pitch angle (in radians). */
+    f32 _maxPitch;
 
     /** @brief The vertical field of view (in radians). */
     f32 _fov;
@@ -184,39 +204,36 @@ private:
     /** @brief The maximum vertical field of view (in radians). */
     f32 _maxFov;
 
-    /** @brief The minimum pitch angle (in radians). */
-    f32 _minPitch;
-
-    /** @brief The maximum pitch angle (in radians). */
-    f32 _maxPitch;
-
     /**
      * @brief Constructs a camera with the specified properties.
      *
-     * @param[in] position    The position (in world space).
-     * @param[in] orientation The orientation (in world space).
-     * @param[in] fov         The vertical field of view (in radians).
-     * @param[in] minFov      The minimum vertical field of view (in radians).
-     * @param[in] maxFov      The maximum vertical field of view (in radians).
-     * @param[in] minPitch    The minimum pitch angle (in radians).
-     * @param[in] maxPitch    The maximum pitch angle (in radians).
+     * @param[in] position The position (in world space).
+     * @param[in] yaw      The yaw angle (in radians).
+     * @param[in] pitch    The pitch angle (in radians).
+     * @param[in] minPitch The minimum pitch angle (in radians).
+     * @param[in] maxPitch The maximum pitch angle (in radians).
+     * @param[in] fov      The vertical field of view (in radians).
+     * @param[in] minFov   The minimum vertical field of view (in radians).
+     * @param[in] maxFov   The maximum vertical field of view (in radians).
      */
     constexpr Camera(
         const Vec3& position,
-        const Quat& orientation,
+        f32 yaw,
+        f32 pitch,
+        f32 minPitch,
+        f32 maxPitch,
         f32 fov,
         f32 minFov,
-        f32 maxFov,
-        f32 minPitch,
-        f32 maxPitch
+        f32 maxFov
     ) noexcept
         : _position(position),
-          _orientation(orientation),
+          _yaw(yaw),
+          _pitch(pitch),
+          _minPitch(minPitch),
+          _maxPitch(maxPitch),
           _fov(fov),
           _minFov(minFov),
-          _maxFov(maxFov),
-          _minPitch(minPitch),
-          _maxPitch(maxPitch) { }
+          _maxFov(maxFov) { }
 
     /**
      * @brief Sets the orientation using yaw and pitch angles.
@@ -228,10 +245,8 @@ private:
      */
     constexpr void set_orientation(f32 yaw, f32 pitch) noexcept {
         assert(std::isfinite(yaw) && std::isfinite(pitch));
-        pitch = std::clamp(pitch, _minPitch, _maxPitch);
-        Quat quatYaw = Quat::from_axis_angle({ 0.0F, 1.0F, 0.0F }, yaw);
-        Quat quatPitch = Quat::from_axis_angle({ 1.0F, 0.0F, 0.0F }, pitch);
-        _orientation = quatYaw * quatPitch;
+        _yaw = yaw;
+        _pitch = std::clamp(pitch, _minPitch, _maxPitch);
     }
 
 public:
@@ -274,7 +289,7 @@ public:
         Space space = Space::VIEW
     ) noexcept {
         _position += (space == Space::VIEW)
-            ? _orientation.rotate(delta)
+            ? right() * delta.x + up() * delta.y - forward() * delta.z
             : delta;
     }
 
@@ -283,8 +298,15 @@ public:
      *
      * @return The orientation (in world space).
      */
-    constexpr const Quat& orientation() const noexcept {
-        return _orientation;
+    constexpr Mat3 orientation() const noexcept {
+        Vec3 r = right();
+        Vec3 u = up();
+        Vec3 f = forward();
+        return {
+            r.x, u.x, -f.x,
+            r.y, u.y, -f.y,
+            r.z, u.z, -f.z
+        };
     }
 
     /**
@@ -293,16 +315,11 @@ public:
      * @return The forward axis (in world space).
      */
     constexpr Vec3 forward() const noexcept {
-        return _orientation.rotate({ 0.0F, 0.0F, -1.0F });
-    }
-
-    /**
-     * @brief Returns the up axis (in world space).
-     *
-     * @return The up axis (in world space).
-     */
-    constexpr Vec3 up() const noexcept {
-        return _orientation.rotate({ 0.0F, 1.0F, 0.0F });
+        f32 cp = std::cos(_pitch);
+        f32 sp = std::sin(_pitch);
+        f32 cy = std::cos(_yaw);
+        f32 sy = std::sin(_yaw);
+        return { .x = -cp * sy, .y = sp, .z = -cp * cy };
     }
 
     /**
@@ -311,7 +328,47 @@ public:
      * @return The right axis (in world space).
      */
     constexpr Vec3 right() const noexcept {
-        return _orientation.rotate({ 1.0F, 0.0F, 0.0F });
+        return { .x = std::cos(_yaw), .y = 0.0F, .z = -std::sin(_yaw) };
+    }
+
+    /**
+     * @brief Returns the up axis (in world space).
+     *
+     * @return The up axis (in world space).
+     */
+    constexpr Vec3 up() const noexcept {
+        f32 cp = std::cos(_pitch);
+        f32 sp = std::sin(_pitch);
+        f32 cy = std::cos(_yaw);
+        f32 sy = std::sin(_yaw);
+        return { .x = sp * sy, .y = cp, .z = sp * cy };
+    }
+
+    /**
+     * @brief Returns the yaw angle (in radians).
+     *
+     * @return The yaw angle (in radians).
+     */
+    constexpr f32 yaw() const noexcept {
+        return _yaw;
+    }
+
+    /**
+     * @brief Sets the yaw angle (in radians).
+     *
+     * @param[in] yaw The yaw angle (in radians).
+     */
+    constexpr void set_yaw(f32 yaw) noexcept {
+        set_orientation(yaw, _pitch);
+    }
+
+    /**
+     * @brief Adjusts the yaw angle by a delta (in radians).
+     *
+     * @param[in] delta The change in yaw angle (in radians).
+     */
+    constexpr void adjust_yaw(f32 delta) noexcept {
+        set_orientation(_yaw + delta, _pitch);
     }
 
     /**
@@ -320,7 +377,7 @@ public:
      * @return The pitch angle (in radians).
      */
     constexpr f32 pitch() const noexcept {
-        return std::asin(std::clamp(forward().y, -1.0F, 1.0F));
+        return _pitch;
     }
 
     /**
@@ -347,7 +404,7 @@ public:
      * @param[in] pitch The pitch angle (in radians).
      */
     constexpr void set_pitch(f32 pitch) noexcept {
-        set_orientation(yaw(), pitch);
+        set_orientation(_yaw, pitch);
     }
 
     /**
@@ -356,35 +413,7 @@ public:
      * @param[in] delta The change in pitch angle (in radians).
      */
     constexpr void adjust_pitch(f32 delta) noexcept {
-        set_orientation(yaw(), pitch() + delta);
-    }
-
-    /**
-     * @brief Returns the yaw angle (in radians).
-     *
-     * @return The yaw angle (in radians).
-     */
-    constexpr f32 yaw() const noexcept {
-        Vec3 f = forward();
-        return std::atan2(-f.x, -f.z);
-    }
-
-    /**
-     * @brief Sets the yaw angle (in radians).
-     *
-     * @param[in] yaw The yaw angle (in radians).
-     */
-    constexpr void set_yaw(f32 yaw) noexcept {
-        set_orientation(yaw, pitch());
-    }
-
-    /**
-     * @brief Adjusts the yaw angle by a delta (in radians).
-     *
-     * @param[in] delta The change in yaw angle (in radians).
-     */
-    constexpr void adjust_yaw(f32 delta) noexcept {
-        set_orientation(yaw() + delta, pitch());
+        set_orientation(_yaw, _pitch + delta);
     }
 
     /**
