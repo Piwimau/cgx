@@ -1,6 +1,7 @@
 #ifndef CGX_HPP
 #define CGX_HPP
 
+#include "cgx/accumulator.hpp"
 #include "cgx/api.hpp"
 #include "cgx/camera.hpp"
 #include "cgx/color.hpp"
@@ -11,6 +12,7 @@
 #include "cgx/ppm.hpp"
 #include "cgx/quat.hpp"
 #include "cgx/scene.hpp"
+#include "cgx/sphere.hpp"
 #include "cgx/thread-pool.hpp"
 #include "cgx/types.hpp"
 #include "cgx/util.hpp"

@@ -46,11 +46,11 @@ static constexpr Color trace_ray(const Bvh& bvh, const Ray& ray) noexcept {
 CGX_API void pathtrace(
     const Scene& scene,
     ThreadPool& threadPool,
-    Framebuffer& framebuffer
+    Accumulator& accumulator
 ) {
     Bvh bvh = Bvh::from_scene(scene);
-    isize width = framebuffer.width();
-    isize height = framebuffer.height();
+    isize width = accumulator.width();
+    isize height = accumulator.height();
     f32 pixelSize = 2.0F * std::tan(scene.camera.fov() * 0.5F)
         / static_cast<f32>(height);
     Vec3 position = scene.camera.position();
@@ -75,10 +75,7 @@ CGX_API void pathtrace(
                             .origin = position,
                             .direction = (viewToWorld * direction).normalize()
                         };
-                        Color color = trace_ray(bvh, ray)
-                            .clamp(0.0F, 1.0F)
-                            .to_srgb();
-                        framebuffer[y][x] = Pixel::from_color(color);
+                        accumulator[y][x] += trace_ray(bvh, ray);
                     }
                 }
             };
@@ -91,6 +88,7 @@ CGX_API void pathtrace(
     for (std::future<void>& task : tasks) {
         task.get();
     }
+    accumulator.finish_pass();
 }
 
 }

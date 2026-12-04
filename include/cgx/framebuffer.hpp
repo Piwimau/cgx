@@ -34,7 +34,7 @@ private:
     static constexpr std::vector<Pixel> make_buffer(isize width, isize height) {
         assert(width >= 0);
         assert(height >= 0);
-        return std::vector<Pixel>(width * height, { .r = 0, .g = 0, .b = 0 });
+        return std::vector<Pixel>(width * height, Pixel::splat(0));
     }
 
 public:

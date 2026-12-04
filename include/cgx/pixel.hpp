@@ -20,6 +20,16 @@ struct Pixel {
     u8 b;
 
     /**
+     * @brief Constructs a pixel with all components set to a specified value.
+     *
+     * @param[in] value The value for all components.
+     * @return A pixel with all components set to the specified value.
+     */
+    static constexpr Pixel splat(u8 value) noexcept {
+        return { .r = value, .g = value, .b = value };
+    }
+
+    /**
      * @brief Constructs a pixel from a color.
      *
      * @param[in] color The color.

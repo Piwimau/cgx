@@ -1,8 +1,8 @@
 #ifndef CGX_PATHTRACER_HPP
 #define CGX_PATHTRACER_HPP
 
+#include "cgx/accumulator.hpp"
 #include "cgx/api.hpp"
-#include "cgx/framebuffer.hpp"
 #include "cgx/scene.hpp"
 #include "cgx/thread-pool.hpp"
 
@@ -13,12 +13,12 @@ namespace cgx {
  *
  * @param[in]      scene       The scene to render.
  * @param[in, out] threadPool  A thread pool for accelerating the computation.
- * @param[out]     framebuffer The framebuffer to render the scene to.
+ * @param[out]     accumulator The accumulator to render the scene to.
  */
 CGX_API void pathtrace(
     const Scene& scene,
     ThreadPool& threadPool,
-    Framebuffer& framebuffer
+    Accumulator& accumulator
 );
 
 }
