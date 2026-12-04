@@ -3,6 +3,7 @@
 
 #include <limits>
 #include <numbers>
+#include "cgx/types.hpp"
 
 namespace cgx {
 

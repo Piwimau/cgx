@@ -2,6 +2,7 @@
 #define CGX_VEC3_HPP
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <optional>
 #include "cgx/types.hpp"
@@ -184,6 +185,40 @@ struct Vec3 {
     }
 
     /**
+     * @brief Returns a component of this vector.
+     *
+     * @param[in] axis The axis of the component.
+     * @return The component of this vector.
+     *
+     * @warning The behavior is undefined if `axis` is less than zero or greater
+     * than or equal to three.
+     */
+    constexpr f32 operator[](isize axis) const noexcept {
+        assert((axis >= 0) && (axis < 3));
+        if (axis == 0) {
+            return x;
+        }
+        return (axis == 1) ? y : z;
+    }
+
+    /**
+     * @brief Returns a component of this vector.
+     *
+     * @param[in] axis The axis of the component.
+     * @return The component of this vector.
+     *
+     * @warning The behavior is undefined if `axis` is less than zero or greater
+     * than or equal to three.
+     */
+    constexpr f32& operator[](isize axis) noexcept {
+        assert((axis >= 0) && (axis < 3));
+        if (axis == 0) {
+            return x;
+        }
+        return (axis == 1) ? y : z;
+    }
+
+    /**
      * @brief Returns the dot product of this vector and another vector.
      *
      * @param[in] rhs The other vector.
@@ -354,6 +389,15 @@ struct Vec3 {
             .y = std::clamp(y, min.y, max.y),
             .z = std::clamp(z, min.z, max.z)
         };
+    }
+
+    /**
+     * @brief Returns the reciprocal of this vector (component-wise).
+     *
+     * @return The reciprocal of this vector.
+     */
+    constexpr Vec3 reciprocal() const noexcept {
+        return { .x = 1.0F / x, .y = 1.0F / y, .z = 1.0F / z };
     }
 
 };
