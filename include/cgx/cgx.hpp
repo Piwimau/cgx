@@ -11,6 +11,7 @@
 #include "cgx/ppm.hpp"
 #include "cgx/quat.hpp"
 #include "cgx/scene.hpp"
+#include "cgx/thread-pool.hpp"
 #include "cgx/types.hpp"
 #include "cgx/util.hpp"
 #include "cgx/vec3.hpp"
