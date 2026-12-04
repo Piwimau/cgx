@@ -6,10 +6,10 @@
 #include "cgx/color.hpp"
 #include "cgx/mat3.hpp"
 #include "cgx/pathtracer.hpp"
-#include "cgx/pixel.hpp"
 #include "cgx/types.hpp"
 #include "cgx/util.hpp"
 #include "cgx/vec3.hpp"
+#include "prng.hpp"
 #include "ray.hpp"
 
 namespace cgx {
@@ -51,10 +51,13 @@ CGX_API void pathtrace(
     Bvh bvh = Bvh::from_scene(scene);
     isize width = accumulator.width();
     isize height = accumulator.height();
+    f32 offsetX = -0.5F * static_cast<f32>(width);
+    f32 offsetY = 0.5F * static_cast<f32>(height);
     f32 pixelSize = 2.0F * std::tan(scene.camera.fov() * 0.5F)
         / static_cast<f32>(height);
     Vec3 position = scene.camera.position();
     Mat3 viewToWorld = scene.camera.orientation();
+    u64 pass = static_cast<u64>(accumulator.passes());
     std::vector<std::future<void>> tasks;
     for (isize tileY = 0; tileY < height; tileY += Tile::SIZE) {
         for (isize tileX = 0; tileX < width; tileX += Tile::SIZE) {
@@ -64,11 +67,15 @@ CGX_API void pathtrace(
                 isize endY = std::min(tile.y + Tile::SIZE, height);
                 for (isize y = tile.y; y < endY; y++) {
                     for (isize x = tile.x; x < endX; x++) {
+                        u64 index = static_cast<u64>(y * width + x);
+                        Xoshiro128StarStar prng((index << 32) | pass);
+                        f32 jitterX = prng.next_f32();
+                        f32 jitterY = prng.next_f32();
                         Vec3 direction = {
-                            .x = (-0.5F * static_cast<f32>(width) + 0.5F
-                                + static_cast<f32>(x)) * pixelSize,
-                            .y = (0.5F * static_cast<f32>(height) - 0.5F
-                                - static_cast<f32>(y)) * pixelSize,
+                            .x = (offsetX + jitterX + static_cast<f32>(x))
+                                * pixelSize,
+                            .y = (offsetY - jitterY - static_cast<f32>(y))
+                                * pixelSize,
                             .z = -1.0F
                         };
                         Ray ray = {

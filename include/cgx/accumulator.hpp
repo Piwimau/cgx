@@ -3,11 +3,13 @@
 
 #include <algorithm>
 #include <cassert>
+#include <future>
 #include <span>
 #include <vector>
 #include "cgx/color.hpp"
 #include "cgx/framebuffer.hpp"
 #include "cgx/pixel.hpp"
+#include "cgx/thread-pool.hpp"
 #include "cgx/types.hpp"
 
 namespace cgx {
@@ -15,6 +17,45 @@ namespace cgx {
 /** @brief A buffer that accumulates radiance samples. */
 class Accumulator final {
 private:
+
+    /** @brief A lookup table for mapping linear values to sRGB values. */
+    class LinearToSrgbLut final {
+    private:
+
+        /** @brief The size of the lookup table. */
+        static constexpr isize SIZE = 4096;
+
+        /** @brief The sRGB values. */
+        std::array<u8, SIZE> _values;
+
+    public:
+
+        /**
+         * @brief Constructs a lookup table for mapping linear values to sRGB
+         * values.
+         */
+        constexpr LinearToSrgbLut() noexcept {
+            for (isize i = 0; i < SIZE; i++) {
+                f32 linear = static_cast<f32>(i) / static_cast<f32>(SIZE - 1);
+                f32 srgb = Color::to_srgb(linear);
+                _values[i] = static_cast<u8>(srgb * 255.0F + 0.5F);
+            }
+        }
+
+        /**
+         * @brief Returns the sRGB value for a specified linear value.
+         *
+         * @param[in] linear The linear value.
+         * @return The sRGB value for the specified linear value.
+         */
+        constexpr u8 operator[](f32 linear) const noexcept {
+            isize index = static_cast<isize>(
+                linear * static_cast<f32>(SIZE - 1) + 0.5F
+            );
+            return _values[index];
+        }
+
+    };
 
     /** @brief The accumulated samples. */
     std::vector<Color> _samples;
@@ -145,23 +186,44 @@ public:
     /**
      * @brief Writes the averaged, sRGB-converted samples to a framebuffer.
      *
-     * @param[out] framebuffer The framebuffer to fill.
+     * @param[in, out] threadPool  A thread pool for acceleration.
+     * @param[out]     framebuffer The framebuffer to fill.
      *
      * @warning The behavior is undefined if the dimensions of `framebuffer`
      * do not match this accumulator.
      */
-    constexpr void resolve(Framebuffer& framebuffer) const noexcept {
+    constexpr void resolve(
+        ThreadPool& threadPool,
+        Framebuffer& framebuffer
+    ) const noexcept {
         assert(framebuffer.width() == _width);
         assert(framebuffer.height() == _height);
-        std::span<Pixel> pixels = framebuffer.pixels();
         if (_passes == 0) {
-            std::ranges::fill(pixels, Pixel::splat(0));
+            std::ranges::fill(framebuffer.pixels(), Pixel::splat(0));
             return;
         }
         f32 scale = 1.0F / static_cast<f32>(_passes);
-        for (isize i = 0; i < _width * _height; i++) {
-            Color color = (_samples[i] * scale).clamp(0.0F, 1.0F).to_srgb();
-            pixels[i] = Pixel::from_color(color);
+        std::vector<std::future<void>> tasks;
+        for (isize y = 0; y < _height; y++) {
+            static const LinearToSrgbLut LINEAR_TO_SRGB;
+            auto resolve_row = [&, y]() {
+                for (isize x = 0; x < _width; x++) {
+                    Color average = (*this)[y][x] * scale;
+                    Color linear = average.clamp(0.0F, 1.0F);
+                    framebuffer[y][x] = {
+                        .r = LINEAR_TO_SRGB[linear.r],
+                        .g = LINEAR_TO_SRGB[linear.g],
+                        .b = LINEAR_TO_SRGB[linear.b]
+                    };
+                }
+            };
+            tasks.emplace_back(threadPool.submit(std::move(resolve_row)));
+        }
+        for (const std::future<void>& task : tasks) {
+            task.wait();
+        }
+        for (std::future<void>& task : tasks) {
+            task.get();
         }
     }
 

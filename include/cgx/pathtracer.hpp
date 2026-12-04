@@ -12,7 +12,7 @@ namespace cgx {
  * @brief Renders a scene using pathtracing.
  *
  * @param[in]      scene       The scene to render.
- * @param[in, out] threadPool  A thread pool for accelerating the computation.
+ * @param[in, out] threadPool  A thread pool for acceleration.
  * @param[out]     accumulator The accumulator to render the scene to.
  */
 CGX_API void pathtrace(

@@ -252,6 +252,18 @@ struct Color {
     }
 
     /**
+     * @brief Converts a linear color value to sRGB.
+     *
+     * @param[in] linear The linear color value.
+     * @return The sRGB color value.
+     */
+    static constexpr f32 to_srgb(f32 linear) noexcept {
+        return (linear <= 0.0031308F)
+            ? 12.92F * linear
+            : 1.055F * std::pow(linear, 1.0F / 2.4F) - 0.055F;
+    }
+
+    /**
      * @brief Converts this color to the sRGB color space.
      *
      * @return The color in the sRGB color space.
@@ -259,12 +271,19 @@ struct Color {
      * @note This function assumes that this color is in the linear color space.
      */
     constexpr Color to_srgb() const noexcept {
-        auto f = [](f32 c) {
-            return (c <= 0.0031308F)
-                ? 12.92F * c
-                : 1.055F * std::pow(c, 1.0F / 2.4F) - 0.055F;
-        };
-        return { .r = f(r), .g = f(g), .b = f(b) };
+        return { .r = to_srgb(r), .g = to_srgb(g), .b = to_srgb(b) };
+    }
+
+    /**
+     * @brief Converts an sRGB color value to linear.
+     *
+     * @param[in] srgb The sRGB color value.
+     * @return The linear color value.
+     */
+    static constexpr f32 to_linear(f32 srgb) noexcept {
+        return (srgb <= 0.04045F)
+            ? srgb / 12.92F
+            : std::pow((srgb + 0.055F) / 1.055F, 2.4F);
     }
 
     /**
@@ -275,12 +294,7 @@ struct Color {
      * @note This function assumes that this color is in the sRGB color space.
      */
     constexpr Color to_linear() const noexcept {
-        auto f = [](f32 c) {
-            return (c <= 0.04045F)
-                ? c / 12.92F
-                : std::pow((c + 0.055F) / 1.055F, 2.4F);
-        };
-        return { .r = f(r), .g = f(g), .b = f(b) };
+        return { .r = to_linear(r), .g = to_linear(g), .b = to_linear(b) };
     }
 
 };
