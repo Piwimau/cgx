@@ -8,12 +8,11 @@
 #include <ranges>
 #include <span>
 #include <utility>
-#include <variant>
 #include <vector>
 #include "bounds.hpp"
 #include "cgx/scene.hpp"
 #include "cgx/types.hpp"
-#include "overload.hpp"
+#include "cgx/util.hpp"
 #include "primitive.hpp"
 #include "ray.hpp"
 
@@ -40,33 +39,25 @@ private:
 
     };
 
-    /** @brief An inner node in a bounding volume hierarchy. */
-    struct InnerNode {
+    /** @brief A node in a bounding volume hierarchy. */
+    struct Node {
 
         /** @brief The bounding box enclosing everything inside this node. */
         Bounds bounds;
 
-        /** @brief The index of the left child. */
-        isize left;
+        /**
+         * @brief The index of the right child if this node is an inner node, or
+         * the index of the first primitive for leaf nodes.
+         */
+        isize rightOrFirst;
 
-    };
-
-    /** @brief A leaf node in a bounding volume hierarchy. */
-    struct LeafNode {
-
-        /** @brief The bounding box enclosing everything inside this node. */
-        Bounds bounds;
-
-        /** @brief The index of the first primitive. */
-        isize first;
-
-        /** @brief The number of enclosed primitives. */
+        /**
+         * @brief The number of enclosed primitives if this node is a leaf node,
+         * or zero for inner nodes.
+         */
         isize count;
 
     };
-
-    /** @brief A node in a bounding volume hierarchy. */
-    using Node = std::variant<InnerNode, LeafNode>;
 
     /** @brief A plane for splitting primitives. */
     struct Split {
@@ -99,6 +90,17 @@ private:
 
     };
 
+    /** @brief An entry in the traversal stack. */
+    struct Entry {
+
+        /** @brief The index of the node in the bounding volume hierarchy. */
+        isize index;
+
+        /** @brief The distance to the closest intersection. */
+        f32 tNear;
+
+    };
+
     /** @brief The number of bins used to evaluate splits. */
     static constexpr isize BINS = 16;
 
@@ -117,8 +119,8 @@ private:
     /** @brief The relative cost of intersecting a primitive. */
     static constexpr f32 INTERSECT_COST = 1.0F;
 
-    /** @brief The scene of this bounding volume hierarchy. */
-    const Scene* _scene = nullptr;
+    /** @brief A sentinel indicating that a ray missed a bounding box. */
+    static constexpr f32 MISS = INF;
 
     /** @brief The nodes of this bounding volume hierarchy. */
     std::vector<Node> _nodes;
@@ -126,30 +128,28 @@ private:
     /** @brief The primitives referenced by this bounding volume hierarchy. */
     std::vector<PrimitiveRef> _primitives;
 
+    /** @brief The spheres of this bounding volume hierarchy. */
+    std::vector<Sphere> _spheres;
+
     /** @brief Constructs an empty bounding volume hierarchy. */
     constexpr Bvh() noexcept = default;
 
     /**
      * @brief Constructs a bounding volume hierarchy.
      *
-     * @param[in] scene      The scene of the bounding volume hierarchy.
      * @param[in] nodes      The nodes of the bounding volume hierarchy.
      * @param[in] primitives The primitives referenced by the bounding volume
      *                       hierarchy.
-     *
-     * @warning The behavior is undefined if `*scene` is modified while the
-     * bounding volume hierarchy is in use.
+     * @param[in] spheres    The spheres of the bounding volume hierarchy.
      */
     constexpr Bvh(
-        const Scene* scene,
         std::vector<Node> nodes,
-        std::vector<PrimitiveRef> primitives
+        std::vector<PrimitiveRef> primitives,
+        std::vector<Sphere> spheres
     ) noexcept
-        : _scene(scene),
-          _nodes(std::move(nodes)),
-          _primitives(std::move(primitives)) {
-        assert(scene);
-    }
+        : _nodes(std::move(nodes)),
+          _primitives(std::move(primitives)),
+          _spheres(std::move(spheres)) { }
 
     /**
      * @brief Returns the bin index for a coordinate.
@@ -241,9 +241,6 @@ private:
      * @param[in, out] nodes The nodes of the bounding volume hierarchy.
      * @param[in, out] items The primitives enclosed inside the current node.
      * @param[in]      first The index of the first primitive.
-     *
-     * @warning The behavior is undefined if `index` is less than zero or
-     * greater than or equal to the number of elements in `nodes`.
      */
     static constexpr void build(
         std::vector<Node>& nodes,
@@ -262,9 +259,7 @@ private:
         isize count = std::ssize(items);
         f32 leafCost = static_cast<f32>(count) * INTERSECT_COST;
         if (!split || ((count <= MAX_LEAF_SIZE) && (leafCost <= split->cost))) {
-            nodes.push_back(
-                LeafNode { .bounds = bounds, .first = first, .count = count }
-            );
+            nodes.emplace_back(bounds, first, count);
             return;
         }
         auto middle = std::ranges::partition(
@@ -274,11 +269,11 @@ private:
                 return bin_index(item.centroid[axis], origin, scale) < bin;
             }
         );
-        nodes.push_back(
-            InnerNode { .bounds = bounds, .left = std::ssize(nodes) + 1 }
-        );
+        isize index = std::ssize(nodes);
+        nodes.emplace_back(bounds, -1, 0);
         isize leftCount = middle.begin() - items.begin();
         build(nodes, items.subspan(0, leftCount), first);
+        nodes[index].rightOrFirst = std::ssize(nodes);
         build(nodes, items.subspan(leftCount), first + leftCount);
     }
 
@@ -289,9 +284,6 @@ public:
      *
      * @param[in] scene The scene.
      * @return A bounding volume hierarchy for the scene.
-     *
-     * @warning The behavior is undefined if `scene` is modified while the
-     * bounding volume hierarchy is in use.
      */
     static constexpr Bvh from_scene(const Scene& scene) {
         std::vector<PrimitiveRef> primitives;
@@ -314,10 +306,22 @@ public:
             items.emplace_back(p, b, b.centroid());
         }
         build(nodes, items, 0);
-        std::vector<PrimitiveRef> refs = items
-            | std::views::transform(&Item::primitive)
-            | std::ranges::to<std::vector>();
-        return Bvh(&scene, std::move(nodes), std::move(refs));
+        primitives.clear();
+        std::vector<Sphere> spheres;
+        for (const Item& item : items) {
+            switch (item.primitive.kind) {
+                case PrimitiveKind::SPHERE:
+                    primitives.emplace_back(
+                        PrimitiveKind::SPHERE,
+                        std::ssize(spheres)
+                    );
+                    spheres.push_back(scene.spheres[item.primitive.index]);
+                    break;
+                default:
+                    std::unreachable();
+            }
+        }
+        return Bvh(std::move(nodes), std::move(primitives), std::move(spheres));
     }
 
     /**
@@ -338,67 +342,75 @@ public:
             return std::nullopt;
         }
         Vec3 invDirection = ray.direction.reciprocal();
-        std::array<isize, MAX_STACK_SIZE> stack;
-        isize size = 0;
-        auto push_index = [&](isize index) {
-            assert(size < MAX_STACK_SIZE);
-            stack[size++] = index;
+        auto slab = [&](const Bounds& bounds) {
+            Vec3 t0 = (bounds.min - ray.origin) * invDirection;
+            Vec3 t1 = (bounds.max - ray.origin) * invDirection;
+            f32 tNear = std::max(tMin, t0.min(t1).max());
+            f32 tFar = std::min(tMax, t0.max(t1).min());
+            return (tNear <= tFar) ? tNear : MISS;
         };
-        auto pop_index = [&]() {
+        f32 tNearRoot = slab(_nodes[0].bounds);
+        if (tNearRoot == MISS) {
+            return std::nullopt;
+        }
+        std::array<Entry, MAX_STACK_SIZE> stack;
+        isize size = 0;
+        auto push = [&](isize index, f32 tNear) {
+            assert(size < MAX_STACK_SIZE);
+            stack[size++] = { .index = index, .tNear = tNear };
+        };
+        auto pop = [&]() {
             assert(size > 0);
             return stack[--size];
         };
-        push_index(0);
+        push(0, tNearRoot);
         std::optional<std::pair<PrimitiveRef, f32>> closest;
         while (size > 0) {
-            const Node& node = _nodes[pop_index()];
-            auto intersect = [&](const Bounds& bounds) {
-                Vec3 t0 = (bounds.min - ray.origin) * invDirection;
-                Vec3 t1 = (bounds.max - ray.origin) * invDirection;
-                f32 tNear = std::max(tMin, t0.min(t1).max());
-                f32 tFar = std::min(tMax, t0.max(t1).min());
-                return tNear <= tFar;
-            };
-            std::visit(
-                Overload {
-                    [&](const InnerNode& inner) {
-                        if (!intersect(inner.bounds)) {
-                            return;
-                        }
-                        push_index(inner.left);
-                        push_index(inner.left + 1);
-                    },
-                    [&](const LeafNode& leaf) {
-                        if (!intersect(leaf.bounds)) {
-                            return;
-                        }
-                        auto children = std::span(
-                            _primitives.begin() + leaf.first,
-                            leaf.count
-                        );
-                        for (const PrimitiveRef& child : children) {
-                            std::optional<f32> t;
-                            switch (child.kind) {
-                                case PrimitiveKind::SPHERE:
-                                    t = cgx::intersect(
-                                        _scene->spheres[child.index],
-                                        ray,
-                                        tMin,
-                                        tMax
-                                    );
-                                    break;
-                                default:
-                                    std::unreachable();
-                            }
-                            if (t) {
-                                tMax = *t;
-                                closest = { child, *t };
-                            }
-                        }
+            auto [index, tNear] = pop();
+            if (tNear > tMax) {
+                continue;
+            }
+            const Node& node = _nodes[index];
+            if (node.count == 0) {
+                isize nearIndex = index + 1;
+                isize farIndex = node.rightOrFirst;
+                f32 tNearChild = slab(_nodes[nearIndex].bounds);
+                f32 tFarChild = slab(_nodes[farIndex].bounds);
+                if (tNearChild > tFarChild) {
+                    std::swap(nearIndex, farIndex);
+                    std::swap(tNearChild, tFarChild);
+                }
+                if (tFarChild != MISS) {
+                    push(farIndex, tFarChild);
+                }
+                if (tNearChild != MISS) {
+                    push(nearIndex, tNearChild);
+                }
+            } else {
+                auto children = std::span(
+                    _primitives.begin() + node.rightOrFirst,
+                    node.count
+                );
+                for (const PrimitiveRef& child : children) {
+                    std::optional<f32> t;
+                    switch (child.kind) {
+                        case PrimitiveKind::SPHERE:
+                            t = cgx::intersect(
+                                _spheres[child.index],
+                                ray,
+                                tMin,
+                                tMax
+                            );
+                            break;
+                        default:
+                            std::unreachable();
                     }
-                },
-                node
-            );
+                    if (t) {
+                        tMax = *t;
+                        closest = { child, *t };
+                    }
+                }
+            }
         }
         if (!closest) {
             return std::nullopt;
@@ -406,7 +418,7 @@ public:
         const auto& [primitive, t] = *closest;
         switch (primitive.kind) {
             case PrimitiveKind::SPHERE:
-                return make_hit(_scene->spheres[primitive.index], ray, t);
+                return make_hit(_spheres[primitive.index], ray, t);
             default:
                 std::unreachable();
         }
