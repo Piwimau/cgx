@@ -80,7 +80,7 @@ public:
          * @param[in] position The position (in world space).
          * @return A reference to this builder.
          */
-        constexpr Builder& set_position(const Vec3& position) noexcept {
+        constexpr Builder& position(const Vec3& position) noexcept {
             _position = position;
             return *this;
         }
@@ -93,7 +93,7 @@ public:
          *
          * @warning The behavior is undefined if `direction` has a norm of zero.
          */
-        constexpr Builder& set_direction(const Vec3& direction) noexcept {
+        constexpr Builder& direction(const Vec3& direction) noexcept {
             assert(direction.norm() > 0.0F);
             _direction = direction;
             return *this;
@@ -111,7 +111,7 @@ public:
          * equal to `cgx::radians(90.0F)`, or if `minPitch` is greater than
          * `maxPitch`.
          */
-        constexpr Builder& set_pitch_limits(
+        constexpr Builder& pitch_limits(
             f32 minPitch,
             f32 maxPitch
         ) noexcept {
@@ -131,7 +131,7 @@ public:
          * @param[in] fov The vertical field of view (in radians).
          * @return A reference to this builder.
          */
-        constexpr Builder& set_fov(f32 fov) noexcept {
+        constexpr Builder& fov(f32 fov) noexcept {
             _fov = fov;
             return *this;
         }
@@ -148,7 +148,7 @@ public:
          * to `0.0F`, if `maxFov` is greater than or equal to
          * `cgx::radians(180.0F)`, or if `minFov` is greater than `maxFov`.
          */
-        constexpr Builder& set_fov_limits(f32 minFov, f32 maxFov) noexcept {
+        constexpr Builder& fov_limits(f32 minFov, f32 maxFov) noexcept {
             assert((minFov > 0.0F) && (maxFov < cgx::radians(180.0F)));
             assert(minFov <= maxFov);
             _minFov = minFov;
