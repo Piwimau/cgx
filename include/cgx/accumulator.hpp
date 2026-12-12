@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <span>
+#include <utility>
 #include <vector>
 #include "cgx/color.hpp"
 #include "cgx/framebuffer.hpp"
@@ -12,6 +13,17 @@
 #include "cgx/types.hpp"
 
 namespace cgx {
+
+/** @brief A tone mapping operator. */
+enum class ToneMapping {
+
+    /** @brief Applies no tone mapping operator. */
+    NONE,
+
+    /** @brief Applies the Reinhard tone mapping operator. */
+    REINHARD
+
+};
 
 /** @brief A buffer that accumulates radiance samples. */
 class Accumulator final {
@@ -65,6 +77,9 @@ private:
     /** @brief The number of pixels in each column. */
     isize _height;
 
+    /** @brief The tone mapping operator to apply. */
+    ToneMapping _toneMapping;
+
     /** @brief The number of completed passes. */
     isize _passes = 0;
 
@@ -86,17 +101,24 @@ private:
 public:
 
     /**
-     * @brief Constructs an accumulator with a specified width and height.
+     * @brief Constructs an accumulator with a specified width, height, and tone
+     * mapping operator to apply.
      *
-     * @param[in] width  The number of pixels in each row.
-     * @param[in] height The number of pixels in each column.
+     * @param[in] width       The number of pixels in each row.
+     * @param[in] height      The number of pixels in each column.
+     * @param[in] toneMapping The tonemapping operator to apply.
      *
      * @warning The behavior is undefined if `width` or `height` is negative.
      */
-    constexpr Accumulator(isize width, isize height)
+    constexpr Accumulator(
+        isize width,
+        isize height,
+        ToneMapping toneMapping = ToneMapping::NONE
+    )
         : _samples(make_buffer(width, height)),
           _width(width),
-          _height(height) { }
+          _height(height),
+          _toneMapping(toneMapping) { }
 
     /**
      * @brief Returns a row with a specified index.
@@ -202,13 +224,27 @@ public:
             return;
         }
         f32 scale = 1.0F / static_cast<f32>(_passes);
-        std::vector<std::future<void>> tasks;
         for (isize y = 0; y < _height; y++) {
             static const LinearToSrgbLut LINEAR_TO_SRGB;
             auto resolve_row = [&, y]() {
                 for (isize x = 0; x < _width; x++) {
                     Color average = (*this)[y][x] * scale;
-                    Color linear = average.clamp(0.0F, 1.0F);
+                    Color mapped;
+                    switch (_toneMapping) {
+                        case ToneMapping::NONE:
+                            mapped = average;
+                            break;
+                        case ToneMapping::REINHARD:
+                            mapped = {
+                                .r = average.r / (1.0F + average.r),
+                                .g = average.g / (1.0F + average.g),
+                                .b = average.b / (1.0F + average.b)
+                            };
+                            break;
+                        default:
+                            std::unreachable();
+                    }
+                    Color linear = mapped.clamp(0.0F, 1.0F);
                     framebuffer[y][x] = {
                         .r = LINEAR_TO_SRGB[linear.r],
                         .g = LINEAR_TO_SRGB[linear.g],
