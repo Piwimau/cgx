@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cmath>
-#include <future>
 #include <vector>
 #include "bvh.hpp"
 #include "cgx/color.hpp"
@@ -58,7 +57,6 @@ CGX_API void pathtrace(
     Vec3 position = scene.camera.position();
     Mat3 viewToWorld = scene.camera.orientation();
     u64 pass = static_cast<u64>(accumulator.passes());
-    std::vector<std::future<void>> tasks;
     for (isize tileY = 0; tileY < height; tileY += Tile::SIZE) {
         for (isize tileX = 0; tileX < width; tileX += Tile::SIZE) {
             Tile tile = { .x = tileX, .y = tileY };
@@ -86,15 +84,10 @@ CGX_API void pathtrace(
                     }
                 }
             };
-            tasks.emplace_back(threadPool.submit(std::move(render_tile)));
+            threadPool.post(std::move(render_tile));
         }
     }
-    for (const std::future<void>& task : tasks) {
-        task.wait();
-    }
-    for (std::future<void>& task : tasks) {
-        task.get();
-    }
+    threadPool.wait_idle();
     accumulator.finish_pass();
 }
 

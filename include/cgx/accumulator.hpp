@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <future>
 #include <span>
 #include <vector>
 #include "cgx/color.hpp"
@@ -217,14 +216,9 @@ public:
                     };
                 }
             };
-            tasks.emplace_back(threadPool.submit(std::move(resolve_row)));
+            threadPool.post(std::move(resolve_row));
         }
-        for (const std::future<void>& task : tasks) {
-            task.wait();
-        }
-        for (std::future<void>& task : tasks) {
-            task.get();
-        }
+        threadPool.wait_idle();
     }
 
 };
