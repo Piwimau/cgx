@@ -15,6 +15,9 @@ struct Sphere {
     /** @brief The radius of this sphere. */
     f32 radius;
 
+    /** @brief The index of the material of this sphere. */
+    isize materialIndex;
+
 };
 
 }

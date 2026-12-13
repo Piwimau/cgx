@@ -131,6 +131,9 @@ private:
     /** @brief The spheres of this bounding volume hierarchy. */
     std::vector<Sphere> _spheres;
 
+    /** @brief The emissive primitives of this bounding volume hierarchy. */
+    std::vector<PrimitiveRef> _lights;
+
     /** @brief Constructs an empty bounding volume hierarchy. */
     constexpr Bvh() noexcept = default;
 
@@ -141,15 +144,19 @@ private:
      * @param[in] primitives The primitives referenced by the bounding volume
      *                       hierarchy.
      * @param[in] spheres    The spheres of the bounding volume hierarchy.
+     * @param[in] lights     The emissive primitives of the bounding volume
+     *                       hierarchy.
      */
     constexpr Bvh(
         std::vector<Node> nodes,
         std::vector<PrimitiveRef> primitives,
-        std::vector<Sphere> spheres
+        std::vector<Sphere> spheres,
+        std::vector<PrimitiveRef> lights
     ) noexcept
         : _nodes(std::move(nodes)),
           _primitives(std::move(primitives)),
-          _spheres(std::move(spheres)) { }
+          _spheres(std::move(spheres)),
+          _lights(std::move(lights)) { }
 
     /**
      * @brief Returns the bin index for a coordinate.
@@ -308,20 +315,91 @@ public:
         build(nodes, items, 0);
         primitives.clear();
         std::vector<Sphere> spheres;
+        std::vector<PrimitiveRef> lights;
         for (const Item& item : items) {
             switch (item.primitive.kind) {
-                case PrimitiveKind::SPHERE:
-                    primitives.emplace_back(
-                        PrimitiveKind::SPHERE,
-                        std::ssize(spheres)
-                    );
-                    spheres.push_back(scene.spheres[item.primitive.index]);
+                case PrimitiveKind::SPHERE: {
+                    const Sphere& sphere = scene.spheres[item.primitive.index];
+                    PrimitiveRef primitive = {
+                        .kind = PrimitiveKind::SPHERE,
+                        .index = std::ssize(spheres)
+                    };
+                    primitives.push_back(primitive);
+                    spheres.push_back(sphere);
+                    if (scene.materials[sphere.materialIndex].is_emissive()) {
+                        lights.push_back(primitive);
+                    }
                     break;
+                }
                 default:
                     std::unreachable();
             }
         }
-        return Bvh(std::move(nodes), std::move(primitives), std::move(spheres));
+        return Bvh(
+            std::move(nodes),
+            std::move(primitives),
+            std::move(spheres),
+            std::move(lights)
+        );
+    }
+
+    /**
+     * @brief Returns the emissive primitives of this bounding volume hierarchy.
+     *
+     * @return The emissive primitives of this bounding volume hierarchy.
+     */
+    constexpr std::span<const PrimitiveRef> lights() const noexcept {
+        return _lights;
+    }
+
+    /**
+     * @brief Samples a direction from a point towards a primitive.
+     *
+     * @param[in] primitive The primitive.
+     * @param[in] point     The point.
+     * @param[in] u1        A uniform random number in `[0.0F, 1.0F)`.
+     * @param[in] u2        A uniform random number in `[0.0F, 1.0F)`.
+     * @return The sampled direction, or `std::nullopt` if the primitive cannot
+     * be sampled from the point.
+     */
+    constexpr std::optional<DirectionSample> sample_direction(
+        const PrimitiveRef& primitive,
+        const Vec3& point,
+        f32 u1,
+        f32 u2
+    ) const noexcept {
+        switch (primitive.kind) {
+            case PrimitiveKind::SPHERE:
+                return cgx::sample_direction(
+                    _spheres[primitive.index],
+                    point,
+                    u1,
+                    u2
+                );
+            default:
+                std::unreachable();
+        }
+    }
+
+    /**
+     * @brief Returns the probability density with which `sample_direction()`
+     * would have sampled the direction of a ray that hit a primitive.
+     *
+     * @param[in] ray The ray.
+     * @param[in] hit The intersection between the ray and the primitive.
+     * @return The probability density (per solid angle).
+     */
+    constexpr f32 direction_pdf(const Ray& ray, const Hit& hit) const noexcept {
+        switch (hit.primitive.kind) {
+            case PrimitiveKind::SPHERE:
+                return cgx::direction_pdf(
+                    _spheres[hit.primitive.index],
+                    ray,
+                    hit
+                );
+            default:
+                std::unreachable();
+        }
     }
 
     /**
@@ -333,11 +411,7 @@ public:
      * @return An intersection with the closest primitive, or `std::nullopt` if
      * no intersection is found.
      */
-    std::optional<PrimitiveHit> intersect(
-        const Ray& ray,
-        f32 tMin,
-        f32 tMax
-    ) const {
+    std::optional<Hit> intersect(const Ray& ray, f32 tMin, f32 tMax) const {
         if (_nodes.empty()) {
             return std::nullopt;
         }
@@ -418,7 +492,7 @@ public:
         const auto& [primitive, t] = *closest;
         switch (primitive.kind) {
             case PrimitiveKind::SPHERE:
-                return make_hit(_spheres[primitive.index], ray, t);
+                return make_hit(_spheres[primitive.index], primitive, ray, t);
             default:
                 std::unreachable();
         }

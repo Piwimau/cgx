@@ -7,7 +7,9 @@
 #include "bounds.hpp"
 #include "cgx/sphere.hpp"
 #include "cgx/types.hpp"
+#include "cgx/util.hpp"
 #include "cgx/vec3.hpp"
+#include "frame.hpp"
 #include "ray.hpp"
 
 namespace cgx {
@@ -29,16 +31,49 @@ struct PrimitiveRef {
     /** @brief The index of the primitive. */
     isize index;
 
+    /**
+     * @brief Determines whether two references to primitives are equal.
+     *
+     * @param[in] lhs The first reference to a primitive.
+     * @param[in] rhs The second reference to a primitive.
+     * @return `true` if the two references to primitives are equal, `false`
+     * otherwise.
+     */
+    friend constexpr bool operator==(
+        const PrimitiveRef& lhs,
+        const PrimitiveRef& rhs
+    ) noexcept = default;
+
 };
 
 /** @brief An intersection between a ray and a primitive. */
-struct PrimitiveHit {
+struct Hit {
+
+    /** @brief The primitive that was hit. */
+    PrimitiveRef primitive;
+
+    /** @brief The index of the material of the primitive. */
+    isize materialIndex;
+
+    /** @brief The distance to the intersection point. */
+    f32 t;
 
     /** @brief The intersection point. */
     Vec3 point;
 
     /** @brief The normal at the intersection. */
     Vec3 normal;
+
+};
+
+/** @brief A sampled direction towards a primitive. */
+struct DirectionSample {
+
+    /** @brief The sampled direction (normalized). */
+    Vec3 direction;
+
+    /** @brief The probability density of the direction (per solid angle). */
+    f32 pdf;
 
 };
 
@@ -106,22 +141,103 @@ constexpr std::optional<f32> intersect(
 /**
  * @brief Returns an intersection between a ray and a sphere.
  *
- * @param[in] sphere The intersected sphere.
- * @param[in] ray    The ray.
- * @param[in] t      The distance to the intersection.
+ * @param[in] sphere    The intersected sphere.
+ * @param[in] primitive The intersected primitive.
+ * @param[in] ray       The ray.
+ * @param[in] t         The distance to the intersection.
  * @return An intersection between the ray and the sphere.
  */
-constexpr PrimitiveHit make_hit(
+constexpr Hit make_hit(
     const Sphere& sphere,
+    const PrimitiveRef& primitive,
     const Ray& ray,
     f32 t
 ) noexcept {
     Vec3 co = ray.origin - sphere.center;
     Vec3 normal = (co + t * ray.direction).normalize();
     return {
+        .primitive = primitive,
+        .materialIndex = sphere.materialIndex,
+        .t = t,
         .point = sphere.center + sphere.radius * normal,
         .normal = normal
     };
+}
+
+/**
+ * @brief Returns `1 - cos(theta)` for the half-angle `theta` of the cone of
+ * directions from a point towards a sphere.
+ *
+ * @param[in] sphere The sphere.
+ * @param[in] point  The point.
+ * @return The versine of the half-angle, or `std::nullopt` if the point is not
+ * outside of the sphere.
+ */
+constexpr std::optional<f32> cone_versine(
+    const Sphere& sphere,
+    const Vec3& point
+) noexcept {
+    f32 sin2Theta = sphere.radius * sphere.radius
+        / (sphere.center - point).norm_squared();
+    if (sin2Theta >= 1.0F) {
+        return std::nullopt;
+    }
+    return sin2Theta / (1.0F + std::sqrt(1.0F - sin2Theta));
+}
+
+/**
+ * @brief Samples a direction from a point towards a sphere.
+ *
+ * @param[in] sphere The sphere.
+ * @param[in] point  The point.
+ * @param[in] u1     A uniform random number in `[0.0F, 1.0F)`.
+ * @param[in] u2     A uniform random number in `[0.0F, 1.0F)`.
+ * @return The sampled direction (uniform over the visible cone), or
+ * `std::nullopt` if the point is not outside of the sphere.
+ */
+constexpr std::optional<DirectionSample> sample_direction(
+    const Sphere& sphere,
+    const Vec3& point,
+    f32 u1,
+    f32 u2
+) noexcept {
+    std::optional<f32> versineMax = cone_versine(sphere, point);
+    if (!versineMax) {
+        return std::nullopt;
+    }
+    Vec3 axis = (sphere.center - point).normalize();
+    f32 versine = u1 * *versineMax;
+    f32 sinTheta = std::sqrt(versine * (2.0F - versine));
+    f32 phi = 2.0F * PI * u2;
+    return DirectionSample {
+        .direction = Frame::facing(axis, axis)
+            .to_world(
+                {
+                    .x = sinTheta * std::cos(phi),
+                    .y = sinTheta * std::sin(phi),
+                    .z = 1.0F - versine
+                }
+            ),
+        .pdf = 1.0F / (2.0F * PI * *versineMax)
+    };
+}
+
+/**
+ * @brief Returns the probability density with which `sample_direction()` would
+ * have sampled the direction of a ray that hit a sphere.
+ *
+ * @param[in] sphere The sphere.
+ * @param[in] ray    The ray.
+ * @param[in] hit    The intersection between the ray and the sphere.
+ * @return The probability density (per solid angle).
+ */
+constexpr f32 direction_pdf(
+    const Sphere& sphere,
+    const Ray& ray,
+    [[maybe_unused]] const Hit& hit
+) noexcept {
+    std::optional<f32> versineMax = cone_versine(sphere, ray.origin);
+    return versineMax ? 1.0F / (2.0F * PI * *versineMax) : 0.0F;
 }
 
 }

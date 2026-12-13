@@ -3,12 +3,16 @@
 
 #include <vector>
 #include "cgx/camera.hpp"
+#include "cgx/material.hpp"
 #include "cgx/sphere.hpp"
 
 namespace cgx {
 
 /** @brief A scene. */
 struct Scene {
+
+    /** @brief The materials used in this scene. */
+    std::vector<Material> materials;
 
     /** @brief The spheres placed in this scene. */
     std::vector<Sphere> spheres;
