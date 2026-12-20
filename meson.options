@@ -4,3 +4,9 @@ option(
     value: false,
     description: 'Enable machine-specific optimizations (default: false).',
 )
+option(
+    'demos',
+    type: 'boolean',
+    value: false,
+    description: 'Build demos (default: false).',
+)

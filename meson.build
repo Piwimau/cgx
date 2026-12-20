@@ -83,7 +83,11 @@ meson.override_dependency('cgx', cgx_dep)
 pkg = import('pkgconfig')
 pkg.generate(
     cgx_lib,
-    description: 'A small computer graphics library.',
+    description: 'A basic software pathtracer.',
     url: 'https://github.com/Piwimau/cgx',
     extra_cflags: dep_cpp_args,
 )
+
+if (get_option('demos'))
+    subdir('demos')
+endif
